@@ -381,7 +381,11 @@ def login():
             print(f"✗ User not found: {phone}")
             return "Invalid phone or password"
 
-    return render_template("login.html")
+    return render_template("Login.html")
+
+@app.route("/forgot-password")
+def forgot_password():
+    return render_template("forgot_password.html")
 
 # CUSTOMER HOME PAGE
 @app.route("/customer_home")
