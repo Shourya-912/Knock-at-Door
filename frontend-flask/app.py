@@ -8,6 +8,8 @@ from flask_socketio import SocketIO, emit, join_room, leave_room
 from werkzeug.utils import secure_filename
 import os
 import re
+import json
+from functools import lru_cache
 
 
 app = Flask(__name__)
@@ -70,6 +72,63 @@ vendors_col = mongo.db.vendors
 customers_col = mongo.db.customers
 alerts_col = mongo.db.alerts
 ratings_col = mongo.db.ratings
+
+# Internationalization (simple JSON-based)
+SUPPORTED_LANGUAGES = ['en', 'hi']
+DEFAULT_LANG = 'en'
+
+
+@lru_cache(maxsize=10)
+def load_translations(lang):
+    try:
+        translations_path = os.path.join(app.root_path, 'translations', f'{lang}.json')
+        if os.path.exists(translations_path):
+            with open(translations_path, 'r', encoding='utf-8') as f:
+                return json.load(f)
+    except Exception:
+        pass
+    return {}
+
+
+def get_locale():
+    # priority: session -> Accept-Language -> default
+    lang = session.get('lang') if session is not None else None
+    if not lang:
+        try:
+            lang = request.accept_languages.best_match(SUPPORTED_LANGUAGES)
+        except Exception:
+            lang = None
+    if not lang or lang not in SUPPORTED_LANGUAGES:
+        lang = DEFAULT_LANG
+    return lang
+
+
+def _(key):
+    lang = get_locale()
+    # If language is English, treat keys as their own translations (no en->en lookup needed)
+    if lang == 'en':
+        return key
+    translations = load_translations(lang)
+    return translations.get(key, key)
+
+
+@app.context_processor
+def inject_i18n():
+    return {
+        '_': _,
+        'current_lang': get_locale(),
+        'languages': SUPPORTED_LANGUAGES
+    }
+
+
+@app.route('/set_language/<lang>')
+def set_language(lang):
+    if lang not in SUPPORTED_LANGUAGES:
+        lang = DEFAULT_LANG
+    session['lang'] = lang
+    # redirect back to referrer or home
+    ref = request.headers.get('Referer') or url_for('home')
+    return redirect(ref)
 
 # HOME SPLASH
 @app.route("/")
@@ -339,9 +398,12 @@ def customer_home():
         print(f"✗ Customer not found for user_id: {session['user_id']}")
         return redirect(url_for("login"))
 
-    # Get customer's city and locality
-    customer_city = customer.get("city", "")
-    customer_locality = customer.get("locality", "")
+    # Get customer's city and locality (normalize/trim to avoid mismatches)
+    customer_city = (customer.get("city", "") or "").strip()
+    customer_locality = (customer.get("locality", "") or "").strip()
+    # Defensive: collapse multiple spaces
+    customer_city = re.sub(r"\s+", " ", customer_city)
+    customer_locality = re.sub(r"\s+", " ", customer_locality)
     
     # Find vendors only from same city and locality
     vendors = list(vendors_col.find({
@@ -359,17 +421,30 @@ def customer_home():
 
     # Format vendors properly - only basic details
     vendor_list = []
+    lang = get_locale()
+    translations = load_translations(lang)
+    product_map = translations.get('products', {}) if translations else {}
+
     for v in vendors:
         vendor_items = []
         if "items" in v and isinstance(v["items"], list):
-            vendor_items = v["items"]  # Keep full item objects with photo and price
-        
+            # copy items and add translated display_name when possible
+            for it in v["items"]:
+                it_copy = dict(it)
+                orig_name = (it_copy.get('name') or '').strip()
+                translated = product_map.get(orig_name)
+                if translated:
+                    it_copy['display_name'] = translated
+                else:
+                    it_copy['display_name'] = orig_name
+                vendor_items.append(it_copy)
+
         vendor_list.append({
             "id": str(v["_id"]),
             "name": f"{v['first_name']} {v['last_name']}",
             "phone": v["phone"],
             "city": v.get("city", ""),
-            "vendor_items": vendor_items  # Full item objects
+            "vendor_items": vendor_items  # Full item objects with optional display_name
         })
 
     return render_template(
@@ -379,6 +454,45 @@ def customer_home():
         customer_address=customer.get("address", ""),
         vendors=vendor_list
     )   
+
+
+# Temporary debug route to inspect vendors in DB (safe, non-destructive)
+@app.route('/debug_vendors')
+def debug_vendors():
+    try:
+        all_vendors = list(vendors_col.find().limit(50))
+        out = []
+        for v in all_vendors:
+            out.append({
+                'id': str(v.get('_id')),
+                'user_id': v.get('user_id'),
+                'name': f"{v.get('first_name','')} {v.get('last_name','')}",
+                'phone': v.get('phone'),
+                'city': v.get('city',''),
+                'localities': [loc.get('name') for loc in v.get('localities', [])]
+            })
+        return jsonify({'count': len(out), 'vendors': out})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/debug_customers')
+def debug_customers():
+    try:
+        all_customers = list(customers_col.find().limit(50))
+        out = []
+        for c in all_customers:
+            out.append({
+                'id': str(c.get('_id')),
+                'user_id': c.get('user_id'),
+                'name': f"{c.get('first_name','')} {c.get('last_name','')}",
+                'phone': c.get('phone'),
+                'city': c.get('city',''),
+                'locality': c.get('locality','')
+            })
+        return jsonify({'count': len(out), 'customers': out})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
 
 
 #CUSTOMER GET ALERTS
