@@ -207,6 +207,100 @@ body {
       text-decoration: underline;
       color: #238915;
     }
+    .reset-container {
+      max-width: 430px;
+      align-items: stretch;
+      margin: 24px 12px;
+    }
+    .reset-container .logo-img,
+    .reset-container .login-heading,
+    .reset-container .login-title {
+      align-self: center;
+    }
+    .reset-back {
+      opacity: 1;
+      animation: none;
+    }
+    .reset-description {
+      margin: -8px 0 18px;
+      color: #626b60;
+      font-size: 14px;
+      line-height: 1.5;
+      text-align: center;
+    }
+    .reset-notice {
+      margin-bottom: 18px;
+      padding: 10px 12px;
+      border: 1px solid #e6c46b;
+      border-radius: 8px;
+      background: #fff8df;
+      color: #705719;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .reset-step {
+      padding: 14px 0 4px;
+      border-top: 1px solid #c9dfbd;
+    }
+    .reset-step h2 {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin: 0 0 12px;
+      color: #315b2d;
+      font-size: 15px;
+    }
+    .reset-step h2 span {
+      display: inline-flex;
+      width: 23px;
+      height: 23px;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      background: #238915;
+      color: #fff;
+      font-size: 12px;
+    }
+    .reset-step .input-group {
+      margin-bottom: 12px;
+      opacity: 1;
+      animation: none;
+    }
+    .reset-action {
+      margin: 0 0 14px;
+      padding: 10px 0;
+      font-size: 14px;
+      opacity: 1;
+      animation: none;
+      transform: none;
+    }
+    .reset-action:hover,
+    .reset-action:focus,
+    .reset-action:active {
+      transform: none;
+    }
+    .reset-feedback {
+      min-height: 20px;
+      margin: 0;
+      color: #705719;
+      font-size: 13px;
+      text-align: center;
+    }
+    .reset-login-link {
+      opacity: 1;
+      animation: none;
+    }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
     @media (max-width: 500px) {
       .login-container {
         max-width: 98vw;
