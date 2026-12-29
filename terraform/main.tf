@@ -1,21 +1,103 @@
+terraform {
+  required_version = ">= 1.4.0"
+
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 4.0"
+    }
+    mongodbatlas = {
+      source  = "mongodb/mongodbatlas"
+      version = "~> 1.30"
+    }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.6"
+    }
+  }
+}
+
 provider "aws" {
   region = var.region
 }
- 
-# Security Group
-resource "aws_security_group" "app_sg" {
-  name        = "knock-at-door-sg"
-  description = "Allow SSH, HTTP and app port"
-  vpc_id      = data.aws_vpc.default.id
- 
-  ingress {
-    description = "SSH"
-    from_port   = 22
-    to_port     = 22
-    protocol    = "tcp"
-    cidr_blocks = [var.allowed_ssh_cidr]
+
+provider "mongodbatlas" {}
+
+locals {
+  atlas_srv_host = trimprefix(
+    mongodbatlas_cluster.app.connection_strings[0].standard_srv,
+    "mongodb+srv://"
+  )
+}
+
+data "aws_availability_zones" "available" {
+  state = "available"
+}
+
+data "aws_ami" "amzn2023" {
+  most_recent = true
+  owners      = ["amazon"]
+
+  filter {
+    name   = "name"
+    values = ["al2023-ami-*-x86_64"]
   }
- 
+}
+
+resource "aws_vpc" "app" {
+  cidr_block           = var.vpc_cidr
+  enable_dns_support   = true
+  enable_dns_hostnames = true
+
+  tags = {
+    Name = "knock-at-door-vpc"
+  }
+}
+
+resource "aws_internet_gateway" "app" {
+  vpc_id = aws_vpc.app.id
+
+  tags = {
+    Name = "knock-at-door-igw"
+  }
+}
+
+resource "aws_subnet" "public" {
+  count                   = 2
+  vpc_id                  = aws_vpc.app.id
+  cidr_block              = cidrsubnet(var.vpc_cidr, 8, count.index)
+  availability_zone       = data.aws_availability_zones.available.names[count.index]
+  map_public_ip_on_launch = true
+
+  tags = {
+    Name = "knock-at-door-public-${count.index + 1}"
+  }
+}
+
+resource "aws_route_table" "public" {
+  vpc_id = aws_vpc.app.id
+
+  route {
+    cidr_block = "0.0.0.0/0"
+    gateway_id = aws_internet_gateway.app.id
+  }
+
+  tags = {
+    Name = "knock-at-door-public"
+  }
+}
+
+resource "aws_route_table_association" "public" {
+  count          = 2
+  subnet_id      = aws_subnet.public[count.index].id
+  route_table_id = aws_route_table.public.id
+}
+
+resource "aws_security_group" "alb" {
+  name        = "knock-at-door-alb-sg"
+  description = "Allow public HTTP traffic to the application load balancer"
+  vpc_id      = aws_vpc.app.id
+
   ingress {
     description = "HTTP"
     from_port   = 80
@@ -23,181 +105,217 @@ resource "aws_security_group" "app_sg" {
     protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
   }
- 
-  ingress {
-    description = "Flask app"
-    from_port   = 5000
-    to_port     = 5000
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
- 
+
   egress {
-    description = "All outbound"
     from_port   = 0
     to_port     = 0
     protocol    = "-1"
     cidr_blocks = ["0.0.0.0/0"]
   }
- 
+
   tags = {
-    Name = "knock-at-door-sg"
+    Name = "knock-at-door-alb-sg"
   }
 }
- 
-# Find default VPC
-data "aws_vpc" "default"{
-    filter {
-      name = "is-default"
-      values = ["true"]
-    }
-}
- 
-# Find default subnets (first two)
-data "aws_subnets" "default" {
-    filter {
-      name = "vpc-id"
-      values = [data.aws_vpc.default.id]
-    }
-}
- 
-# IAM role & instance profile (optional; if you want instance permissions)
-resource "aws_iam_role" "ec2_role" {
-  name = "knock_at_door_ec2_role"
- 
-  assume_role_policy = data.aws_iam_policy_document.ec2_assume_role_policy.json
-}
- 
-data "aws_iam_policy_document" "ec2_assume_role_policy" {
-  statement {
-    actions = ["sts:AssumeRole"]
-    principals {
-      type = "Service"
-      identifiers = ["ec2.amazonaws.com"]
-    }
+
+resource "aws_security_group" "app" {
+  name        = "knock-at-door-app-sg"
+  description = "Allow application traffic only from the load balancer"
+  vpc_id      = aws_vpc.app.id
+
+  ingress {
+    description     = "Flask application from ALB"
+    from_port       = 5000
+    to_port         = 5000
+    protocol        = "tcp"
+    security_groups = [aws_security_group.alb.id]
+  }
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = {
+    Name = "knock-at-door-app-sg"
   }
 }
- 
-resource "aws_iam_role_policy_attachment" "ssm_attach" {
-  role       = aws_iam_role.ec2_role.name
+
+resource "aws_iam_role" "ec2" {
+  name = "knock-at-door-ec2-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Action = "sts:AssumeRole"
+      Principal = {
+        Service = "ec2.amazonaws.com"
+      }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "ssm" {
+  role       = aws_iam_role.ec2.name
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
- 
-resource "aws_iam_instance_profile" "ec2_profile" {
-  name = "knock_at_door_instance_profile"
-  role = aws_iam_role.ec2_role.name
-}
- 
-# Look up latest Amazon Linux 2023 AMI
-data "aws_ami" "amzn2023" {
-    most_recent = true
-    owners      = ["amazon"]
-  
-    filter {
-        name   = "name"
-        values = ["al2023-ami-*-x86_64"]
-    }
-}
- 
-# EC2 instance
-resource "aws_instance" "app" {
-    ami                    = data.aws_ami.amzn2023.id
-    instance_type          = var.instance_type
-    key_name               = var.key_name
-    vpc_security_group_ids = [aws_security_group.app_sg.id]
-    iam_instance_profile   = aws_iam_instance_profile.ec2_profile.name
 
-    user_data = <<-EOF
-                #!/bin/bash
-                yum update -y
-                yum install -y python3 git
-                yum install -y python3-pip
-    
-                cd /home/ec2-user
-    
-                # clone your repo
-                if [ -d "${var.app_dir}" ]; then
-                    cd ${var.app_dir}
-                    git pull origin main || true
-                else
-                    git clone ${var.github_repo} ${var.app_dir}
-                fi
-    
-                cd ${var.app_dir}/frontend-flask
-    
-                pip3 install --user -r requirements.txt
-    
-                # Create systemd service to run Flask via gunicorn
-                cat > /etc/systemd/system/knockatdoor.service << SERVICE
-                [Unit]
-                Description=KnockAtDoor Flask App
-                After=network.target
-    
-                [Service]
-                User=ec2-user
-                WorkingDirectory=${var.app_dir}/frontend-flask
-                ExecStart=/home/ec2-user/.local/bin/gunicorn -b 0.0.0.0:5000 app:app
-                Restart=always
-    
-                [Install]
-                WantedBy=multi-user.target
-                SERVICE
-    
-                systemctl daemon-reload
-                systemctl enable knockatdoor.service
-                systemctl start knockatdoor.service
-                EOF
- 
+resource "aws_iam_instance_profile" "ec2" {
+  name = "knock-at-door-instance-profile"
+  role = aws_iam_role.ec2.name
+}
+
+resource "mongodbatlas_project" "app" {
+  name   = var.atlas_project_name
+  org_id = var.atlas_org_id
+}
+
+resource "mongodbatlas_cluster" "app" {
+  project_id                   = mongodbatlas_project.app.id
+  name                         = "knock-at-door"
+  cluster_type                 = "REPLICASET"
+  provider_name                = "TENANT"
+  backing_provider_name        = "AWS"
+  provider_region_name         = "US_EAST_1"
+  provider_instance_size_name  = "M0"
+  mongo_db_major_version       = "7.0"
+  auto_scaling_disk_gb_enabled = false
+}
+
+resource "random_password" "mongo" {
+  length  = 32
+  special = false
+}
+
+resource "random_password" "flask_secret" {
+  length  = 48
+  special = false
+}
+
+resource "mongodbatlas_database_user" "app" {
+  project_id         = mongodbatlas_project.app.id
+  username           = "knockatdoor-app"
+  password           = random_password.mongo.result
+  auth_database_name = "admin"
+
+  roles {
+    role_name     = "readWrite"
+    database_name = "knockatdoor"
+  }
+}
+
+resource "aws_instance" "app" {
+  ami                         = data.aws_ami.amzn2023.id
+  instance_type               = var.instance_type
+  subnet_id                   = aws_subnet.public[0].id
+  associate_public_ip_address = true
+  vpc_security_group_ids      = [aws_security_group.app.id]
+  iam_instance_profile        = aws_iam_instance_profile.ec2.name
+  user_data_replace_on_change = true
+
+  user_data = <<-USERDATA
+    #!/bin/bash
+    set -euo pipefail
+    dnf update -y
+    dnf install -y git python3 python3-pip
+
+    cd /home/ec2-user
+    git clone --branch ${var.github_branch} ${var.github_repo} ${var.app_dir}
+    cd ${var.app_dir}/frontend-flask
+    python3 -m venv /home/ec2-user/venv
+    /home/ec2-user/venv/bin/pip install -r requirement.txt
+
+    cat > /etc/sysconfig/knockatdoor <<'ENV'
+    MONGO_URI=mongodb+srv://knockatdoor-app:${random_password.mongo.result}@${local.atlas_srv_host}/knockatdoor?retryWrites=true&w=majority
+    SECRET_KEY=${random_password.flask_secret.result}
+    ENV
+    chmod 600 /etc/sysconfig/knockatdoor
+
+    cat > /etc/systemd/system/knockatdoor.service <<'SERVICE'
+    [Unit]
+    Description=KnockAtDoor Flask App
+    After=network-online.target
+    Wants=network-online.target
+
+    [Service]
+    User=ec2-user
+    WorkingDirectory=${var.app_dir}/frontend-flask
+    EnvironmentFile=/etc/sysconfig/knockatdoor
+    ExecStart=/home/ec2-user/venv/bin/gunicorn -b 0.0.0.0:5000 app:app
+    Restart=always
+
+    [Install]
+    WantedBy=multi-user.target
+    SERVICE
+
+    chown -R ec2-user:ec2-user ${var.app_dir} /home/ec2-user/venv
+    systemctl daemon-reload
+    systemctl enable --now amazon-ssm-agent
+    systemctl enable --now knockatdoor.service
+  USERDATA
+
+  depends_on = [
+    aws_iam_role_policy_attachment.ssm,
+    mongodbatlas_database_user.app,
+    aws_route_table_association.public
+  ]
+
   tags = {
     Name = "knock-at-door-instance"
   }
 }
- 
-# Create ALB
-resource "aws_lb" "alb" {
+
+resource "mongodbatlas_project_ip_access_list" "app" {
+  project_id = mongodbatlas_project.app.id
+  ip_address = aws_instance.app.public_ip
+  comment    = "Knock-at-Door EC2 instance"
+}
+
+resource "aws_lb" "app" {
   name               = "knock-at-door-alb"
   internal           = false
   load_balancer_type = "application"
-  security_groups    = [aws_security_group.app_sg.id]
-  subnets            = data.aws_subnets.default.ids
-  enable_deletion_protection = false
+  security_groups    = [aws_security_group.alb.id]
+  subnets            = aws_subnet.public[*].id
+  depends_on         = [aws_route_table_association.public]
+
   tags = {
     Name = "knock-at-door-alb"
   }
 }
- 
-# Target group for Flask on port 5000
-resource "aws_lb_target_group" "flask_tg" {
-  name     = "flask-tg"
+
+resource "aws_lb_target_group" "app" {
+  name     = "knock-at-door-tg"
   port     = 5000
   protocol = "HTTP"
-  vpc_id   = data.aws_vpc.default.id
+  vpc_id   = aws_vpc.app.id
+
   health_check {
-    interval            = 30
     path                = "/"
-    matcher             = "200,302"
-    protocol            = "HTTP"
+    matcher             = "200-399"
+    interval            = 30
     timeout             = 5
     healthy_threshold   = 2
     unhealthy_threshold = 2
   }
 }
- 
-# Register EC2 instance with target group
-resource "aws_lb_target_group_attachment" "flask_attach" {
-  target_group_arn = aws_lb_target_group.flask_tg.arn
+
+resource "aws_lb_target_group_attachment" "app" {
+  target_group_arn = aws_lb_target_group.app.arn
   target_id        = aws_instance.app.id
   port             = 5000
 }
- 
-# Listener
+
 resource "aws_lb_listener" "http" {
-  load_balancer_arn = aws_lb.alb.arn
+  load_balancer_arn = aws_lb.app.arn
   port              = 80
   protocol          = "HTTP"
- 
+
   default_action {
-    type = "forward"
-    target_group_arn = aws_lb_target_group.flask_tg.arn
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.app.arn
   }
-  }
+}
