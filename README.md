@@ -146,28 +146,25 @@ git clone https://github.com/yourusername/knock-at-Door.git
 cd knock-at-Door/frontend-flask
 ```
 
-### Step 2: Create Virtual Environment
+### Step 2: Install Python Dependencies
 ```bash
-# Windows
-python -m venv venv
-venv\Scripts\activate
-
-# Mac/Linux
-python3 -m venv venv
-source venv/bin/activate
+# Mac/Linux/WSL
+bash setup.sh
 ```
 
-### Step 3: Install Dependencies
+The script creates a `.venv` virtual environment and installs every Python package listed in `requirement.txt`. On Debian/Ubuntu, if virtual environment creation fails, install the OS package with `sudo apt install python3-venv` and run the script again.
+
+### Step 3: Configure MongoDB and Flask Secrets
+For local development, use a MongoDB Atlas cluster and database user, and add your current public IP to the Atlas project's Network Access list. Set `MONGO_URI` to the connection URI and `SECRET_KEY` to a long, random value in the same shell. These commands prompt for the URI without showing it and generate a random secret:
 ```bash
-pip install -r requirement.txt
+read -r -s -p "MongoDB URI: " MONGO_URI; printf '\n'; export MONGO_URI
+export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
 ```
+Do not commit or share either value. The app does not load a `.env` file automatically.
 
-### Step 4: Configure MongoDB
-For local development, set `MONGO_URI` and `SECRET_KEY` as environment variables before starting the app. For AWS deployment, Terraform creates the MongoDB Atlas project, cluster, and application database user.
-
-### Step 5: Run Application
+### Step 4: Run Application
 ```bash
-# Set MONGO_URI and SECRET_KEY in your environment first.
+source .venv/bin/activate
 python app.py
 ```
 
