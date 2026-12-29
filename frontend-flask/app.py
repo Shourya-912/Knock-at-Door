@@ -13,7 +13,10 @@ from functools import lru_cache
 
 
 app = Flask(__name__)
-app.secret_key = "shourya_secret"
+app_secret = os.environ.get("SECRET_KEY")
+if not app_secret:
+    raise RuntimeError("SECRET_KEY environment variable must be set")
+app.secret_key = app_secret
 socketio = SocketIO(app, cors_allowed_origins="*")
 
 # Upload folder configuration
@@ -64,7 +67,10 @@ def is_valid_aadhar(aadhar):
     return True
 
 # MongoDB Config
-app.config["MONGO_URI"] = "mongodb+srv://shourchourasia912:Knock912@cluster0.k07ix.mongodb.net/knockatdoor?retryWrites=true&w=majority"
+mongo_uri = os.environ.get("MONGO_URI")
+if not mongo_uri:
+    raise RuntimeError("MONGO_URI environment variable must be set")
+app.config["MONGO_URI"] = mongo_uri
 mongo = PyMongo(app)
 
 users_col = mongo.db.users
