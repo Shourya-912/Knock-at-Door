@@ -160,20 +160,14 @@ source venv/bin/activate
 ### Step 3: Install Dependencies
 ```bash
 pip install -r requirement.txt
-# Additional required packages:
-pip install flask-pymongo bcrypt flask-socketio python-socketio
 ```
 
 ### Step 4: Configure MongoDB
-1. Create a MongoDB Atlas account at [mongodb.com](https://www.mongodb.com)
-2. Create a cluster and get your connection string
-3. Update the connection string in `app.py` line 26:
-   ```python
-   app.config["MONGO_URI"] = "your_mongodb_connection_string"
-   ```
+For local development, set `MONGO_URI` and `SECRET_KEY` as environment variables before starting the app. For AWS deployment, Terraform creates the MongoDB Atlas project, cluster, and application database user.
 
 ### Step 5: Run Application
 ```bash
+# Set MONGO_URI and SECRET_KEY in your environment first.
 python app.py
 ```
 
@@ -407,8 +401,8 @@ socket.on('new_alert', function(data) {
 
 ### Flask Configuration
 ```python
-app.secret_key = "shourya_secret"  # Change this in production
-app.config["MONGO_URI"] = "your_mongodb_uri"
+app.secret_key = os.environ["SECRET_KEY"]
+app.config["MONGO_URI"] = os.environ["MONGO_URI"]
 app.config["UPLOAD_FOLDER"] = os.path.join("static", "uploads")
 ```
 
@@ -422,10 +416,9 @@ Uses MongoDB Atlas cloud service with:
 
 ## 🌳 Environment Variables
 
-Create a `.env` file (not included in repo):
+Set these variables in your local environment (the application does not load a `.env` file automatically):
 ```
 MONGO_URI=mongodb+srv://username:password@cluster.mongodb.net/dbname
-FLASK_ENV=production
 SECRET_KEY=your_secret_key
 ```
 
@@ -466,6 +459,10 @@ terraform init
 terraform plan
 terraform apply
 ```
+
+`terraform init` only downloads the Terraform providers; it does not create cloud resources. Before planning, set AWS credentials for the account to deploy into, set the MongoDB Atlas service-account credentials (`MONGODB_ATLAS_PUBLIC_KEY` and `MONGODB_ATLAS_PRIVATE_KEY`), and set `atlas_org_id` in `terraform.tfvars`. Terraform creates the AWS VPC, EC2 instance, Application Load Balancer, and Atlas project/cluster/user. `terraform destroy` removes the resources managed in this Terraform state, including the Atlas database and its data.
+
+The EC2 instance, Application Load Balancer, data transfer, and other AWS usage may incur charges. Review `terraform plan` before applying. The Terraform state contains generated database and Flask secrets; do not commit or share the state file.
 
 ### Docker (Optional)
 ```dockerfile
