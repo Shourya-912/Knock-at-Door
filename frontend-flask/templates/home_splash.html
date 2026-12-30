@@ -42,30 +42,16 @@
         Best and virtual place for vendors/garbage<br>vehicles and customers to communicate
       </div>
  
-      <button class="btn btn-login" onclick="window.location.href='{{ url_for('login') }}'">
-    <i class="fa-solid fa-user"></i> LOGIN
-</button>
+      <button class="btn btn-login" data-navigation="{{ url_for('login') }}">
+        <i class="fa-solid fa-user"></i> LOGIN
+      </button>
 
-<button class="btn btn-register" onclick="window.location.href='{{ url_for('register') }}'">
-    <i class="fa-solid fa-user-plus"></i> REGISTER
-</button>
+      <button class="btn btn-register" data-navigation="{{ url_for('register') }}">
+        <i class="fa-solid fa-user-plus"></i> REGISTER
+      </button>
     </div>
   </div>
- 
-  <script>
-    window.addEventListener('DOMContentLoaded', function () {
-      const splash = document.querySelector('.splash');
-      const home = document.querySelector('.home');
- 
-      // Animate splash logo in
-      setTimeout(() => splash.classList.add('visible'), 100);
- 
-      // Splash animation duration (4s) + 1s pause = 5s
-      setTimeout(() => {
-        splash.classList.add('fade-out');
-        home.classList.add('show');
-      }, 5000);
-    });
-  </script>
+  <script src="{{ url_for('project_script', filename='navigation.js') }}" defer></script>
+  <script src="{{ url_for('project_script', filename='home_splash.js') }}" defer></script>
 </body>
 </html>

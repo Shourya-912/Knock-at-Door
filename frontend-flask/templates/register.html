@@ -25,7 +25,7 @@
   <div class="register-container">
  
     <!-- Back Button -->
-    <button class="back-btn" type="button" onclick="window.location.href='{{ url_for('home') }}'">
+    <button class="back-btn" type="button" data-navigation="{{ url_for('home') }}">
       <i class="fa-solid fa-chevron-left back-btn-icon"></i>
     </button>
  
@@ -36,10 +36,11 @@
     <div class="register-title">Hey!! <br> Register yourself here</div>
  
     <!-- Buttons -->
-    <button class="btn" onclick="window.location.href='{{ url_for('cust_reg') }}'">As Customer</button>
-    <button class="btn" onclick="window.location.href='{{ url_for('vendor_reg') }}'">As Vendor</button>
+    <button class="btn" data-navigation="{{ url_for('cust_reg') }}">As Customer</button>
+    <button class="btn" data-navigation="{{ url_for('vendor_reg') }}">As Vendor</button>
 
   </div>
+  <script src="{{ url_for('project_script', filename='register.js') }}" defer></script>
  
 </body>
 </html>

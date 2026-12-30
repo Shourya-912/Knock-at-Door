@@ -110,6 +110,8 @@ knock-at-Door/
 │   │   ├── customer_home.html # Customer dashboard
 │   │   └── vendor_home.html  # Vendor dashboard
 │   │
+│   ├── scripts/              # Page JavaScript served from /scripts/
+│   │
 │   ├── static/
 │   │   ├── css/
 │   │   │   ├── animate.css   # Animations

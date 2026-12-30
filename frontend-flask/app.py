@@ -1,4 +1,13 @@
-from flask import Flask, render_template, request, redirect, url_for, session
+from flask import (
+    Flask,
+    abort,
+    redirect,
+    render_template,
+    request,
+    send_from_directory,
+    session,
+    url_for,
+)
 from flask_pymongo import PyMongo
 from bson.objectid import ObjectId
 import bcrypt
@@ -86,14 +95,14 @@ DEFAULT_LANG = 'en'
 
 @lru_cache(maxsize=10)
 def load_translations(lang):
-    try:
-        translations_path = os.path.join(app.root_path, 'translations', f'{lang}.json')
-        if os.path.exists(translations_path):
-            with open(translations_path, 'r', encoding='utf-8') as f:
-                return json.load(f)
-    except Exception:
-        pass
-    return {}
+    if lang == DEFAULT_LANG:
+        return {}
+
+    translations_path = os.path.abspath(
+        os.path.join(app.root_path, '..', 'translations', f'{lang}.json')
+    )
+    with open(translations_path, 'r', encoding='utf-8') as f:
+        return json.load(f)
 
 
 def get_locale():
@@ -137,6 +146,13 @@ def set_language(lang):
     return redirect(ref)
 
 # HOME SPLASH
+@app.route("/scripts/<path:filename>")
+def project_script(filename):
+    if not filename.lower().endswith(".js"):
+        abort(404)
+    return send_from_directory(os.path.join(app.root_path, "scripts"), filename)
+
+
 @app.route("/")
 def home():
     return render_template("home_splash.html")
